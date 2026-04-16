@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+from pathlib import Path
+
+HOME = Path.home()
+SHARED_ROOT = HOME / '.agent' / 'skills'
+USER_ROOTS = {
+    'claude': HOME / '.claude' / 'skills',
+    'opencode': HOME / '.config' / 'opencode' / 'skills',
+    'pi': HOME / '.pi' / 'agent' / 'skills',
+}
+
+
+def ensure_dir(path: Path, dry_run: bool):
+    if dry_run:
+        return
+    path.mkdir(parents=True, exist_ok=True)
+
+
+def safe_symlink(target: Path, link_path: Path, dry_run: bool):
+    if link_path.exists() or link_path.is_symlink():
+        if link_path.is_symlink() and link_path.resolve(strict=False) == target.resolve(strict=False):
+            return 'unchanged'
+        raise RuntimeError(f'conflict at {link_path}')
+    if dry_run:
+        return 'planned'
+    link_path.symlink_to(target)
+    return 'created'
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('skill')
+    parser.add_argument('--baseline-agent', action='append', default=[])
+    parser.add_argument('--project', action='append', default=[])
+    parser.add_argument('--claude-fallback', action='store_true')
+    parser.add_argument('--dry-run', action='store_true')
+    args = parser.parse_args()
+
+    skill_target = SHARED_ROOT / args.skill
+    if not skill_target.exists():
+        raise SystemExit(f'shared skill not found: {skill_target}')
+
+    changes = []
+    for agent in args.baseline_agent:
+        root = USER_ROOTS[agent]
+        ensure_dir(root, args.dry_run)
+        link_path = root / args.skill
+        status = safe_symlink(skill_target, link_path, args.dry_run)
+        changes.append({'kind': 'baseline', 'agent': agent, 'path': str(link_path), 'status': status})
+
+    for project in args.project:
+        root = Path(project).expanduser().resolve()
+        agents_root = root / '.agents' / 'skills'
+        ensure_dir(agents_root, args.dry_run)
+        link_path = agents_root / args.skill
+        status = safe_symlink(skill_target, link_path, args.dry_run)
+        changes.append({'kind': 'project_agents', 'project': str(root), 'path': str(link_path), 'status': status})
+
+        claude_root = root / '.claude'
+        ensure_dir(claude_root, args.dry_run)
+        claude_skills = claude_root / 'skills'
+        if args.claude_fallback:
+            ensure_dir(claude_skills, args.dry_run)
+            fallback_path = claude_skills / args.skill
+            status = safe_symlink(link_path, fallback_path, args.dry_run)
+            changes.append({'kind': 'project_claude_skill', 'project': str(root), 'path': str(fallback_path), 'status': status})
+        else:
+            status = safe_symlink(Path('../.agents/skills'), claude_skills, args.dry_run)
+            changes.append({'kind': 'project_claude_dir', 'project': str(root), 'path': str(claude_skills), 'status': status})
+
+    print(json.dumps({'changes': changes}, indent=2, ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()

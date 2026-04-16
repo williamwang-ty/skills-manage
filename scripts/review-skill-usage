@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+import argparse
+import json
+from collections import defaultdict
+from pathlib import Path
+
+HOME = Path.home()
+SHARED_ROOT = HOME / '.agent' / 'skills'
+USER_ROOTS = {
+    'claude': HOME / '.claude' / 'skills',
+    'opencode': HOME / '.config' / 'opencode' / 'skills',
+    'pi': HOME / '.pi' / 'agent' / 'skills',
+}
+RECOMMENDED_MINIMAL = {'web-search', 'llm-context', 'perplexity-web-research', 'opencli-usage', 'opencli-browser'}
+RECOMMENDED_EXTENDED = RECOMMENDED_MINIMAL | {'news-search', 'images-search', 'videos-search', 'suggest', 'spellcheck'}
+
+
+def skill_inventory():
+    skills = []
+    if SHARED_ROOT.exists():
+        for child in sorted(SHARED_ROOT.iterdir()):
+            if child.is_dir():
+                skills.append(child.name)
+    return skills
+
+
+def baseline_inventory():
+    result = defaultdict(list)
+    for agent, root in USER_ROOTS.items():
+        if root.exists():
+            for child in sorted(root.iterdir()):
+                result[child.name].append(agent)
+    return result
+
+
+def project_inventory(projects):
+    result = defaultdict(list)
+    for project in projects:
+        root = Path(project).expanduser().resolve()
+        agents_root = root / '.agents' / 'skills'
+        if agents_root.exists():
+            for child in sorted(agents_root.iterdir()):
+                result[child.name].append(str(root))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--project', action='append', default=[])
+    args = parser.parse_args()
+
+    shared = skill_inventory()
+    baseline = baseline_inventory()
+    project_usage = project_inventory(args.project)
+
+    overlap_candidates = [name for name, agents in baseline.items() if len(agents) > 1]
+    baseline_removal = [name for name in baseline if name not in RECOMMENDED_EXTENDED]
+    baseline_addition = [name for name, projects in project_usage.items() if len(projects) > 1 and name not in baseline and name in shared]
+
+    report = {
+        'shared_skills': shared,
+        'baseline_inventory': baseline,
+        'project_usage': project_usage,
+        'overlap_candidates': sorted(overlap_candidates),
+        'baseline_removal_candidates': sorted(baseline_removal),
+        'baseline_addition_candidates': sorted(baseline_addition),
+        'recommended_minimal_baseline': sorted(RECOMMENDED_MINIMAL),
+        'recommended_extended_baseline': sorted(RECOMMENDED_EXTENDED),
+    }
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()

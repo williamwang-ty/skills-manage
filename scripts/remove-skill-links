@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+import argparse
+import json
+from pathlib import Path
+
+HOME = Path.home()
+USER_ROOTS = {
+    'claude': HOME / '.claude' / 'skills',
+    'opencode': HOME / '.config' / 'opencode' / 'skills',
+    'pi': HOME / '.pi' / 'agent' / 'skills',
+}
+
+
+def remove_if_managed(path: Path, dry_run: bool):
+    if not path.exists() and not path.is_symlink():
+        return 'missing'
+    if not path.is_symlink():
+        raise RuntimeError(f'unexpected non-symlink at {path}')
+    if dry_run:
+        return 'planned_remove'
+    path.unlink()
+    return 'removed'
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('skill')
+    parser.add_argument('--baseline-agent', action='append', default=[])
+    parser.add_argument('--project', action='append', default=[])
+    parser.add_argument('--remove-shared', action='store_true')
+    parser.add_argument('--dry-run', action='store_true')
+    args = parser.parse_args()
+
+    changes = []
+    for agent in args.baseline_agent:
+        path = USER_ROOTS[agent] / args.skill
+        status = remove_if_managed(path, args.dry_run)
+        changes.append({'kind': 'baseline', 'agent': agent, 'path': str(path), 'status': status})
+
+    for project in args.project:
+        root = Path(project).expanduser().resolve()
+        for candidate_kind, candidate in [
+            ('project_agents', root / '.agents' / 'skills' / args.skill),
+            ('project_claude_skill', root / '.claude' / 'skills' / args.skill),
+            ('project_pi_skill', root / '.pi' / 'skills' / args.skill),
+            ('project_opencode_skill', root / '.opencode' / 'skills' / args.skill),
+        ]:
+            status = remove_if_managed(candidate, args.dry_run)
+            changes.append({'kind': candidate_kind, 'project': str(root), 'path': str(candidate), 'status': status})
+
+    if args.remove_shared:
+        shared = HOME / '.agent' / 'skills' / args.skill
+        if shared.exists():
+            if args.dry_run:
+                status = 'planned_remove'
+            else:
+                if shared.is_dir():
+                    import shutil
+                    shutil.rmtree(shared)
+                else:
+                    shared.unlink()
+                status = 'removed'
+        else:
+            status = 'missing'
+        changes.append({'kind': 'shared', 'path': str(shared), 'status': status})
+
+    print(json.dumps({'changes': changes}, indent=2, ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()

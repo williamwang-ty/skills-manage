@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+from pathlib import Path
+
+HOME = Path.home()
+SHARED_ROOT = HOME / '.agent' / 'skills'
+USER_ROOTS = {
+    'claude': HOME / '.claude' / 'skills',
+    'opencode': HOME / '.config' / 'opencode' / 'skills',
+    'pi': HOME / '.pi' / 'agent' / 'skills',
+}
+
+
+def classify(path: Path):
+    if not path.exists() and not path.is_symlink():
+        return {'path': str(path), 'state': 'missing'}
+    if path.is_symlink():
+        target = os.readlink(path)
+        resolved = path.resolve(strict=False)
+        if path.exists():
+            return {'path': str(path), 'state': 'valid_symlink', 'target': target, 'resolved': str(resolved)}
+        return {'path': str(path), 'state': 'broken_symlink', 'target': target}
+    if path.is_dir():
+        return {'path': str(path), 'state': 'real_directory'}
+    if path.is_file():
+        return {'path': str(path), 'state': 'regular_file'}
+    return {'path': str(path), 'state': 'other'}
+
+
+def inspect_projects(skill: str, projects):
+    entries = []
+    for project in projects:
+        root = Path(project).expanduser().resolve()
+        entries.append({'kind': 'project_agents', 'project': str(root), **classify(root / '.agents' / 'skills' / skill)})
+        claude_dir = root / '.claude' / 'skills'
+        entries.append({'kind': 'project_claude_dir', 'project': str(root), **classify(claude_dir)})
+        entries.append({'kind': 'project_claude_skill', 'project': str(root), **classify(claude_dir / skill)})
+        entries.append({'kind': 'project_pi_skill', 'project': str(root), **classify(root / '.pi' / 'skills' / skill)})
+        entries.append({'kind': 'project_opencode_skill', 'project': str(root), **classify(root / '.opencode' / 'skills' / skill)})
+    return entries
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('skill')
+    parser.add_argument('--project', action='append', default=[])
+    args = parser.parse_args()
+
+    result = {
+        'shared': classify(SHARED_ROOT / args.skill),
+        'user_level': {name: classify(root / args.skill) for name, root in USER_ROOTS.items()},
+        'projects': inspect_projects(args.skill, args.project),
+    }
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()
