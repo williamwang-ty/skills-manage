@@ -20,6 +20,44 @@ Use `skills-manage` when you want to:
 
 ---
 
+## Quick start
+
+From the repository root, you can use the helper scripts directly.
+
+### Inspect an existing skill
+
+```bash
+scripts/inspect-skill-refs skills-manage --project ~/path/to/project
+```
+
+This reports the shared implementation, user-level baseline links, and project-level activation paths for the named skill.
+
+### Preview linking a skill into baseline and a project
+
+```bash
+scripts/install-skill-links skills-manage \
+  --baseline-agent claude \
+  --project ~/path/to/project \
+  --dry-run
+```
+
+Use `--dry-run` first to inspect the planned symlink changes before applying them.
+
+### Review baseline and project usage
+
+```bash
+scripts/review-skill-usage --project ~/path/to/project
+```
+
+This produces a JSON report covering shared skills, baseline exposure, overlap candidates, and baseline recommendation gaps.
+
+## Typical usage flow
+
+1. Inspect the current state for a skill.
+2. Preview the intended change with `--dry-run`.
+3. Apply the change only after the planned paths look correct.
+4. Re-run inspection or review to confirm the final state.
+
 ## Source-of-truth model
 
 This skill follows the rules in [skills-org.md](skills-org.md).
